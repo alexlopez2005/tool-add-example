@@ -1,0 +1,41 @@
+# Client
+
+A command-line client that connects an LLM to the `add` tool. It sends your prompt to the model, runs any tool calls the model requests, and prints the final answer.
+
+## Requirements
+
+- Python 3
+- The [`requests`](https://pypi.org/project/requests/) library
+- The tool server running on `http://localhost:9000` (see the [main README](../README.md))
+- An LLM server running on `http://localhost:8080`, with an OpenAI-compatible `/v1/chat/completions` endpoint and tool calling support (see [LLM server setup](../README.md#llm-server-llamacpp-on-macos-and-linux))
+
+## Installation
+
+From the `client` directory:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install requests
+```
+
+## Usage
+
+Pass your prompt as a single quoted argument:
+
+```bash
+python client.py "What is 1234 + 5678?"
+```
+
+When the model calls the tool, the client prints the tool name and arguments, followed later by the model's final answer.
+
+The system prompt tells the model to always use the tool to add two numbers, and not to calculate the result itself.
+
+## Configuration
+
+The server addresses are constants at the top of `client.py`:
+
+| Constant | Default value |
+| -------- | ------------- |
+| `LLM`    | `http://localhost:8080/v1/chat/completions` |
+| `TOOL`   | `http://localhost:9000/add` |
