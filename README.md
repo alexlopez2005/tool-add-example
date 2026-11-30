@@ -10,8 +10,9 @@ A minimal example of LLM tool calling. A language model is given a tool called `
 ├── LICENSE          # MIT License
 ├── server.py        # HTTP server that adds two numbers
 └── client/
-    ├── client.py    # Sends a prompt to the LLM and runs the tool calls
-    └── README.md
+    ├── client.py         # Sends a prompt to the LLM and runs the tool calls
+    ├── README.md
+    └── requirements.txt  # Client dependencies
 ```
 
 ## How it works

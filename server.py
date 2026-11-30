@@ -1,12 +1,20 @@
+# A minimal HTTP server that exposes one tool: adding two numbers.
+# It uses only the Python standard library.
+
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+# Handles each incoming HTTP request
 class Handler(BaseHTTPRequestHandler):
+    # Called automatically for every POST request
     def do_POST(self):
+        # /add is the only available endpoint
         if self.path != "/add":
             self.send_error(404, "Invalid tool")
             return
+        # Read and validate the input
         try:
+            # Content-Length says how many bytes to read from the request body
             length = int(self.headers.get("Content-length", 0))
             data = json.loads(self.rfile.read(length))
             a, b = data["a"], data["b"]
@@ -16,11 +24,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(400, "expecting JSON with a and b numeric values")
             return
 
+        # Build the JSON response
         body = json.dumps({"result": a + b}).encode()
+        # Send the status code, then the headers, then the body
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+# Listen on port 9000 on all network interfaces until the process is stopped.
+# 0.0.0.0 lets Docker forward connections into the container.
 HTTPServer(("0.0.0.0", 9000), Handler).serve_forever()
