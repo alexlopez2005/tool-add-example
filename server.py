@@ -1,15 +1,22 @@
-# A minimal HTTP server that exposes one tool: adding two numbers.
+# A minimal HTTP server that exposes two tools: adding and multiplying two numbers.
 # It uses only the Python standard library.
 
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+# Available tools: each endpoint maps to the function that computes the result
+TOOLS = {
+    "/add": lambda a, b: a + b,
+    "/multiply": lambda a, b: a * b,
+}
+
 # Handles each incoming HTTP request
 class Handler(BaseHTTPRequestHandler):
     # Called automatically for every POST request
     def do_POST(self):
-        # /add is the only available endpoint
-        if self.path != "/add":
+        # Only the endpoints listed in TOOLS are available
+        tool = TOOLS.get(self.path)
+        if tool is None:
             self.send_error(404, "Invalid tool")
             return
         # Read and validate the input
@@ -25,7 +32,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # Build the JSON response
-        body = json.dumps({"result": a + b}).encode()
+        body = json.dumps({"result": tool(a, b)}).encode()
         # Send the status code, then the headers, then the body
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
