@@ -1,6 +1,6 @@
 # tool-add
 
-A minimal example of LLM tool calling. A language model is given a tool called `add`, and the tool runs as a small HTTP service.
+A minimal example of LLM tool calling. A language model is given two tools, `add` and `multiply`, and the tools run as a small HTTP service.
 
 ## Project structure
 
@@ -8,7 +8,7 @@ A minimal example of LLM tool calling. A language model is given a tool called `
 .
 ├── Dockerfile       # Container image for the tool server
 ├── LICENSE          # MIT License
-├── server.py        # HTTP server that adds two numbers
+├── server.py        # HTTP server that adds or multiplies two numbers
 └── client/
     ├── client.py         # Sends a prompt to the LLM and runs the tool calls
     ├── README.md
@@ -17,8 +17,8 @@ A minimal example of LLM tool calling. A language model is given a tool called `
 
 ## How it works
 
-1. The client sends your prompt and the tool definition to the LLM.
-2. If the model asks to use `add`, the client calls the tool server.
+1. The client sends your prompt and the tool definitions to the LLM.
+2. If the model asks to use `add` or `multiply`, the client calls the matching endpoint on the tool server.
 3. The client sends the result back to the model.
 4. This repeats until the model returns a final answer.
 
@@ -77,23 +77,30 @@ python server.py
 
 ### API
 
-`POST /add`
+Both endpoints take the same JSON body with two numbers, `a` and `b`.
+
+| Endpoint | Result |
+| -------- | ------ |
+| `POST /add` | `a + b` |
+| `POST /multiply` | `a * b` |
 
 ```bash
 curl -X POST http://localhost:9000/add -d '{"a": 2, "b": 3}'
+curl -X POST http://localhost:9000/multiply -d '{"a": 6, "b": 7}'
 ```
 
-Response:
+Responses:
 
 ```json
 {"result": 5}
+{"result": 42}
 ```
 
 | Status | Meaning |
 | ------ | ------- |
-| `200`  | The numbers were added |
+| `200`  | The operation succeeded |
 | `400`  | The body is not valid JSON, or `a` or `b` is missing or not a number |
-| `404`  | The path is not `/add` |
+| `404`  | The path is not `/add` or `/multiply` |
 
 ## Client
 
