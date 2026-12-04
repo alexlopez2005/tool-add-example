@@ -1,6 +1,6 @@
 # Client
 
-A command-line client that connects an LLM to the `add` and `multiply` tools. It sends your prompt to the model, runs any tool calls the model requests, and prints the final answer.
+A command-line client that connects an LLM to the `add`, `multiply` and `convert` tools. It sends your prompt to the model, runs any tool calls the model requests, and prints the final answer.
 
 ## Requirements
 
@@ -27,11 +27,12 @@ Pass your prompt as a single quoted argument:
 python client.py "What is 1234 + 5678?"
 python client.py "What is 123 times 456?"
 python client.py "What is (12 times 34) plus 100?"
+python client.py "How many US dollars are 100 euros?"
 ```
 
-When the model calls a tool, the client prints the tool name and arguments, followed later by the model's final answer. A question like the last one makes the model call `multiply` first and then `add` with that result.
+When the model calls a tool, the client prints the tool name and arguments, followed later by the model's final answer. A question like the third one makes the model call `multiply` first and then `add` with that result.
 
-The system prompt tells the model to always use the tools to add or multiply two numbers, and not to calculate the result itself.
+The system prompt tells the model to always use the tools to add, multiply or convert currencies, and not to calculate or guess the result itself. Currency conversion needs the [API setup](../README.md#currency-api-setup).
 
 ## Configuration
 

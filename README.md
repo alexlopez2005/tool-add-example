@@ -1,6 +1,6 @@
 # tool-add
 
-A minimal example of LLM tool calling. A language model is given two tools, `add` and `multiply`, and the tools run as a small HTTP service.
+A minimal example of LLM tool calling. A language model is given three tools, `add`, `multiply` and `convert` (currency conversion), and the tools run as a small HTTP service.
 
 ## Project structure
 
@@ -8,7 +8,7 @@ A minimal example of LLM tool calling. A language model is given two tools, `add
 .
 ├── Dockerfile       # Container image for the tool server
 ├── LICENSE          # MIT License
-├── server.py        # HTTP server that adds or multiplies two numbers
+├── server.py        # HTTP server with the add, multiply and convert tools
 └── client/
     ├── client.py         # Sends a prompt to the LLM and runs the tool calls
     ├── README.md
@@ -18,7 +18,7 @@ A minimal example of LLM tool calling. A language model is given two tools, `add
 ## How it works
 
 1. The client sends your prompt and the tool definitions to the LLM.
-2. If the model asks to use `add` or `multiply`, the client calls the matching endpoint on the tool server.
+2. If the model asks to use a tool, the client calls the matching endpoint on the tool server.
 3. The client sends the result back to the model.
 4. This repeats until the model returns a final answer.
 
@@ -56,6 +56,16 @@ The client needs a language model running on port `8080`. These steps use [llama
 
 The model has its own license. See its Hugging Face page.
 
+## Currency API setup
+
+The `convert` tool uses [Currency Conversion and Exchange Rates](https://rapidapi.com/principalapis/api/currency-conversion-and-exchange-rates) on RapidAPI. It needs an internet connection.
+
+1. Subscribe to the API on RapidAPI and check the limits of your plan.
+2. Create your environment file: `cp .env.example .env`
+3. Paste your application key into `.env` after `RAPIDAPI_KEY=`.
+
+Git ignores `.env`. Never commit your key. The `add` and `multiply` tools work without it.
+
 ## Tool server
 
 The server uses only the Python standard library. It listens on port `9000`.
@@ -64,7 +74,7 @@ The server uses only the Python standard library. It listens on port `9000`.
 
 ```bash
 docker build -t tool-add .
-docker run --rm -p 127.0.0.1:9000:9000 tool-add
+docker run --rm --env-file .env -p 127.0.0.1:9000:9000 tool-add
 ```
 
 ### Run without Docker
@@ -73,23 +83,25 @@ docker run --rm -p 127.0.0.1:9000:9000 tool-add
 python server.py
 ```
 
-> **Note:** The server has no authentication. When run without Docker, it listens on all network interfaces (`0.0.0.0`). The Docker command above makes it reachable only from your own machine. This project is meant as an example, not for production use.
+> **Note:** The server has no authentication. When run without Docker, it listens only on your own machine (`127.0.0.1`) unless you set the `HOST` variable. The Docker command above also makes it reachable only from your own machine. This project is meant as an example, not for production use.
 
 ### API
 
-Both endpoints take the same JSON body with two numbers, `a` and `b`.
+`/add` and `/multiply` take a JSON body with two numbers, `a` and `b`. `/convert` takes `from` and `to` (3-letter currency codes) and a positive `amount`.
 
 | Endpoint | Result |
 | -------- | ------ |
 | `POST /add` | `a + b` |
 | `POST /multiply` | `a * b` |
+| `POST /convert` | `amount` converted from `from` to `to` |
 
 ```bash
 curl -X POST http://localhost:9000/add -d '{"a": 2, "b": 3}'
 curl -X POST http://localhost:9000/multiply -d '{"a": 6, "b": 7}'
+curl -X POST http://localhost:9000/convert -d '{"from": "EUR", "to": "USD", "amount": 100}'
 ```
 
-Responses:
+Responses of the first two (`/convert` returns `from`, `to`, `amount`, `rate` and `result`):
 
 ```json
 {"result": 5}
@@ -99,8 +111,9 @@ Responses:
 | Status | Meaning |
 | ------ | ------- |
 | `200`  | The operation succeeded |
-| `400`  | The body is not valid JSON, or `a` or `b` is missing or not a number |
-| `404`  | The path is not `/add` or `/multiply` |
+| `400`  | The body is not valid JSON, or an input value is missing or invalid |
+| `404`  | The path is not `/add`, `/multiply` or `/convert` |
+| `502`  | The currency API could not be used (no key, no network, key rejected or limit reached) |
 
 ## Client
 

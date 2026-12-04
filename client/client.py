@@ -3,6 +3,7 @@
 # 
 # Usage: python client.py "What is 1234 + 5678?"
 #        python client.py "What is 12 times 34?"
+#        python client.py "How many US dollars are 100 euros?"
 
 import json
 import sys
@@ -43,15 +44,31 @@ tools = [
             "parameters": number_params,
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "convert",
+            "description": "Converts an amount of money from one currency to another using current exchange rates",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from": {"type": "string", "description": "Source currency, 3-letter ISO 4217 code such as EUR"},
+                    "to": {"type": "string", "description": "Target currency, 3-letter ISO 4217 code such as USD"},
+                    "amount": {"type": "number", "description": "Amount to convert"},
+                },
+                "required": ["from", "to", "amount"],
+            },
+        },
+    },
 ]
 
 # Names of the tools the tool server can run
-KNOWN_TOOLS = {"add", "multiply"}
+KNOWN_TOOLS = {"add", "multiply", "convert"}
 
 # The conversation history. The system message sets the rules,
 # and the user message is the first command-line argument.
 messages = [
-    {"role": "system", "content": "For any addition of two numbers, ALWAYS use the add tool. For any multiplication of two numbers, ALWAYS use the multiply tool. Do not calculate it yourself."},
+    {"role": "system", "content": "For any addition of two numbers, ALWAYS use the add tool. For any multiplication of two numbers, ALWAYS use the multiply tool. For any currency conversion, ALWAYS use the convert tool and never guess exchange rates; if it returns an error, say so. Do not calculate it yourself."},
     {"role": "user", "content": sys.argv[1]}
 ]
 
