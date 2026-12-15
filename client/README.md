@@ -32,7 +32,7 @@ python client.py "How many US dollars are 100 euros?"
 
 When the model calls a tool, the client prints the tool name and arguments, followed later by the model's final answer. A question like the third one makes the model call `multiply` first and then `add` with that result.
 
-The system prompt tells the model to always use the tools to add, multiply or convert currencies, and not to calculate or guess the result itself. Currency conversion needs the [API setup](../README.md#currency-api-setup).
+The system prompt tells the model to always use the tools to add, multiply or convert currencies, and not to calculate or guess the result itself. Currency conversion uses the [currency providers](../README.md#currency-providers).
 
 ## Configuration
 

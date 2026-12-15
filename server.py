@@ -1,4 +1,5 @@
 # A minimal HTTP server that exposes three tools: add, multiply and convert (currency).
+# The currency providers live in providers.py.
 # It uses only the Python standard library.
 
 import json
@@ -6,8 +7,8 @@ import math
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+
+import providers
 
 # Load KEY=value lines from the .env file next to this script, if there is one.
 # Variables already set in the environment take priority.
@@ -17,9 +18,6 @@ if env_file.exists():
         key, sep, value = line.strip().partition("=")
         if sep and not key.startswith("#"):
             os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-# The currency conversion API on RapidAPI
-RAPIDAPI_HOST = "currency-conversion-and-exchange-rates.p.rapidapi.com"
 
 # The arithmetic tools: each endpoint maps to the function that computes the result
 TOOLS = {
@@ -38,28 +36,6 @@ def read_conversion(data):
     if not (math.isfinite(amount) and amount > 0):
         raise ValueError("amount must be greater than zero")
     return source.upper(), target.upper(), amount
-
-# Asks the external API to convert an amount from one currency to another
-def convert(source, target, amount):
-    key = os.environ.get("RAPIDAPI_KEY")
-    if not key:
-        raise RuntimeError("RAPIDAPI_KEY is not set")
-    query = urlencode({"from": source, "to": target, "amount": amount})
-    request = Request(
-        f"https://{RAPIDAPI_HOST}/convert?{query}",
-        headers={
-            "x-rapidapi-host": RAPIDAPI_HOST,
-            "x-rapidapi-key": key,
-            "User-Agent": "tool-server",
-        },
-    )
-    # The timeout stops the server from waiting forever
-    with urlopen(request, timeout=10) as response:
-        data = json.load(response)
-    if not data.get("success"):
-        raise RuntimeError("the currency API rejected the request")
-    return {"from": source, "to": target, "amount": amount,
-            "rate": data["info"]["rate"], "result": data["result"]}
 
 # Handles each incoming HTTP request
 class Handler(BaseHTTPRequestHandler):
@@ -91,14 +67,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_convert(self, data):
         source, target, amount = read_conversion(data)
         try:
-            answer = convert(source, target, amount)
-        except RuntimeError as error:
+            # Tries each provider in providers.py until one answers
+            answer = providers.convert(source, target, amount)
+        except providers.ConversionError as error:
+            # Every provider failed: no network, no key, quota used up, unknown currency...
             self.send_json(502, {"error": str(error)})
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            # No network, wrong key, quota used up or an unexpected response
-            status = getattr(error, "code", None)
-            detail = f" (HTTP {status})" if status else ""
-            self.send_json(502, {"error": "the currency API request failed" + detail})
         else:
             self.send_json(200, answer)
 

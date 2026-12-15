@@ -9,6 +9,7 @@ A minimal example of LLM tool calling. A language model is given three tools, `a
 ├── Dockerfile       # Container image for the tool server
 ├── LICENSE          # MIT License
 ├── server.py        # HTTP server with the add, multiply and convert tools
+├── providers.py     # The exchange rate APIs used by the convert tool
 └── client/
     ├── client.py         # Sends a prompt to the LLM and runs the tool calls
     ├── README.md
@@ -56,15 +57,26 @@ The client needs a language model running on port `8080`. These steps use [llama
 
 The model has its own license. See its Hugging Face page.
 
-## Currency API setup
+## Currency providers
 
-The `convert` tool uses [Currency Conversion and Exchange Rates](https://rapidapi.com/principalapis/api/currency-conversion-and-exchange-rates) on RapidAPI. It needs an internet connection.
+The `convert` tool asks several exchange rate APIs, one after another, until one answers. They are defined in [providers.py](providers.py), in this order:
+
+| # | Provider | Currencies | Key | Notes |
+| - | -------- | ---------- | --- | ----- |
+| 1 | [Currency Conversion and Exchange Rates](https://rapidapi.com/principalapis/api/currency-conversion-and-exchange-rates) (RapidAPI) | many | yes | Your plan has a request limit |
+| 2 | [open.er-api.com](https://www.exchangerate-api.com/docs/free) | about 160 | no | Free, rates update daily. Its terms ask you to credit the source |
+| 3 | [Frankfurter](https://frankfurter.dev) | about 30 | no | European Central Bank reference rates |
+| 4 | [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) | about 340 | no | Community project, includes cryptocurrencies |
+
+If one fails (no key, no network, limit reached, currency not supported), the next one is tried. The answer says which one was used in its `source` field. If every provider fails, the server answers with status `502` and the reason for each.
+
+Providers 2 to 4 need no setup, so `convert` works without a key. To use RapidAPI first:
 
 1. Subscribe to the API on RapidAPI and check the limits of your plan.
 2. Create your environment file: `cp .env.example .env`
 3. Paste your application key into `.env` after `RAPIDAPI_KEY=`.
 
-Git ignores `.env`. Never commit your key. The `add` and `multiply` tools work without it.
+Git ignores `.env`. Never commit your key. To add a provider, write a function in `providers.py` and add it to the `PROVIDERS` list.
 
 ## Tool server
 
@@ -101,7 +113,7 @@ curl -X POST http://localhost:9000/multiply -d '{"a": 6, "b": 7}'
 curl -X POST http://localhost:9000/convert -d '{"from": "EUR", "to": "USD", "amount": 100}'
 ```
 
-Responses of the first two (`/convert` returns `from`, `to`, `amount`, `rate` and `result`):
+Responses of the first two (`/convert` returns `from`, `to`, `amount`, `rate`, `result` and `source`):
 
 ```json
 {"result": 5}
@@ -113,7 +125,7 @@ Responses of the first two (`/convert` returns `from`, `to`, `amount`, `rate` an
 | `200`  | The operation succeeded |
 | `400`  | The body is not valid JSON, or an input value is missing or invalid |
 | `404`  | The path is not `/add`, `/multiply` or `/convert` |
-| `502`  | The currency API could not be used (no key, no network, key rejected or limit reached) |
+| `502`  | No provider could convert the amount (no network, unknown currency, limits reached...) |
 
 ## Client
 
