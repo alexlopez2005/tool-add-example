@@ -1,5 +1,5 @@
-# A minimal HTTP server that exposes three tools: add, multiply and convert (currency).
-# The currency providers live in providers.py.
+# A minimal HTTP server that exposes four tools: add, multiply, convert (currencies)
+# and crypto_price (cryptocurrencies). The money providers live in providers.py.
 # It uses only the Python standard library.
 
 import json
@@ -25,12 +25,26 @@ TOOLS = {
     "/multiply": lambda a, b: a * b,
 }
 
-# Checks the input of /convert and returns the cleaned values
-def read_conversion(data):
+# A regular currency code: 3 letters, such as EUR
+def is_currency(code):
+    return isinstance(code, str) and len(code) == 3 and code.isascii() and code.isalpha()
+
+# A cryptocurrency symbol: 2 to 10 letters or digits, such as BTC or USDT
+def is_coin(code):
+    return isinstance(code, str) and 2 <= len(code) <= 10 and code.isascii() and code.isalnum()
+
+# The money tools: each endpoint maps to the rule for its "from" code and the
+# function in providers.py that answers it. "to" is always a regular currency.
+MONEY_TOOLS = {
+    "/convert": (is_currency, providers.convert),
+    "/crypto_price": (is_coin, providers.crypto_price),
+}
+
+# Checks the input of a money tool and returns the cleaned values
+def read_money_request(data, source_rule):
     source, target, amount = data["from"], data["to"], data["amount"]
-    for code in (source, target):
-        if not (isinstance(code, str) and len(code) == 3 and code.isascii() and code.isalpha()):
-            raise ValueError("currency codes must be 3 letters")
+    if not (source_rule(source) and is_currency(target)):
+        raise ValueError("invalid currency or coin code")
     if isinstance(amount, bool) or not isinstance(amount, (int, float)):
         raise TypeError("amount must be a number")
     if not (math.isfinite(amount) and amount > 0):
@@ -41,9 +55,10 @@ def read_conversion(data):
 class Handler(BaseHTTPRequestHandler):
     # Called automatically for every POST request
     def do_POST(self):
-        # Only the endpoints listed in TOOLS are available
+        # Only the endpoints listed in TOOLS and MONEY_TOOLS are available
         tool = TOOLS.get(self.path)
-        if tool is None and self.path != "/convert":
+        money_tool = MONEY_TOOLS.get(self.path)
+        if tool is None and money_tool is None:
             self.send_error(404, "Invalid tool")
             return
         # Read and validate the input
@@ -51,8 +66,8 @@ class Handler(BaseHTTPRequestHandler):
             # Content-Length says how many bytes to read from the request body
             length = int(self.headers.get("Content-length", 0))
             data = json.loads(self.rfile.read(length))
-            if self.path == "/convert":
-                self.do_convert(data)
+            if money_tool:
+                self.do_money(data, *money_tool)
                 return
             a, b = data["a"], data["b"]
             if not all(isinstance(x, (int, float)) for x in (a,b)):
@@ -63,14 +78,15 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_json(200, {"result": tool(a, b)})
 
-    # Handles /convert. Invalid input raises an error that do_POST turns into a 400.
-    def do_convert(self, data):
-        source, target, amount = read_conversion(data)
+    # Handles /convert and /crypto_price. Invalid input raises an error that
+    # do_POST turns into a 400.
+    def do_money(self, data, source_rule, answer_with):
+        source, target, amount = read_money_request(data, source_rule)
         try:
             # Tries each provider in providers.py until one answers
-            answer = providers.convert(source, target, amount)
+            answer = answer_with(source, target, amount)
         except providers.ConversionError as error:
-            # Every provider failed: no network, no key, quota used up, unknown currency...
+            # Every provider failed: no network, no key, quota used up, unknown code...
             self.send_json(502, {"error": str(error)})
         else:
             self.send_json(200, answer)

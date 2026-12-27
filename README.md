@@ -1,6 +1,6 @@
 # tool-add
 
-A minimal example of LLM tool calling. A language model is given three tools, `add`, `multiply` and `convert` (currency conversion), and the tools run as a small HTTP service.
+A minimal example of LLM tool calling. A language model is given four tools, `add`, `multiply`, `convert` (currency conversion) and `crypto_price` (cryptocurrency prices), and the tools run as a small HTTP service.
 
 ## Project structure
 
@@ -8,8 +8,8 @@ A minimal example of LLM tool calling. A language model is given three tools, `a
 .
 ├── Dockerfile       # Container image for the tool server
 ├── LICENSE          # MIT License
-├── server.py        # HTTP server with the add, multiply and convert tools
-├── providers.py     # The exchange rate APIs used by the convert tool
+├── server.py        # HTTP server with the add, multiply, convert and crypto_price tools
+├── providers.py     # The exchange rate and cryptocurrency price APIs
 └── client/
     ├── client.py         # Sends a prompt to the LLM and runs the tool calls
     ├── README.md
@@ -78,6 +78,18 @@ Providers 2 to 4 need no setup, so `convert` works without a key. To use RapidAP
 
 Git ignores `.env`. Never commit your key. To add a provider, write a function in `providers.py` and add it to the `PROVIDERS` list.
 
+## Cryptocurrency providers
+
+The `crypto_price` tool gives the value of an amount of a cryptocurrency (such as `BTC` or `ETH`) in a regular currency. It works the same way, with its own list, `CRYPTO_PROVIDERS`:
+
+| # | Provider | Key | Notes |
+| - | -------- | --- | ----- |
+| 1 | [Coinbase](https://docs.cdp.coinbase.com/coinbase-app/docs/api-prices) | no | Current spot price |
+| 2 | [Binance](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | no | Price of the last trade. Only pairs that Binance trades, so it uses `USDT` instead of `USD` |
+| 3 | [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) | no | Prices update once a day |
+
+None of them needs a key. Prices change all the time, so two answers a few seconds apart can differ.
+
 ## Tool server
 
 The server uses only the Python standard library. It listens on port `9000`.
@@ -99,21 +111,23 @@ python server.py
 
 ### API
 
-`/add` and `/multiply` take a JSON body with two numbers, `a` and `b`. `/convert` takes `from` and `to` (3-letter currency codes) and a positive `amount`.
+`/add` and `/multiply` take a JSON body with two numbers, `a` and `b`. `/convert` takes `from` and `to` (3-letter currency codes) and a positive `amount`. `/crypto_price` takes the same fields, but `from` is a cryptocurrency symbol of 2 to 10 letters or digits.
 
 | Endpoint | Result |
 | -------- | ------ |
 | `POST /add` | `a + b` |
 | `POST /multiply` | `a * b` |
 | `POST /convert` | `amount` converted from `from` to `to` |
+| `POST /crypto_price` | Value of `amount` coins of `from`, in the currency `to` |
 
 ```bash
 curl -X POST http://localhost:9000/add -d '{"a": 2, "b": 3}'
 curl -X POST http://localhost:9000/multiply -d '{"a": 6, "b": 7}'
 curl -X POST http://localhost:9000/convert -d '{"from": "EUR", "to": "USD", "amount": 100}'
+curl -X POST http://localhost:9000/crypto_price -d '{"from": "BTC", "to": "EUR", "amount": 1}'
 ```
 
-Responses of the first two (`/convert` returns `from`, `to`, `amount`, `rate`, `result` and `source`):
+Responses of the first two (`/convert` and `/crypto_price` return `from`, `to`, `amount`, `rate`, `result` and `source`):
 
 ```json
 {"result": 5}
@@ -124,8 +138,8 @@ Responses of the first two (`/convert` returns `from`, `to`, `amount`, `rate`, `
 | ------ | ------- |
 | `200`  | The operation succeeded |
 | `400`  | The body is not valid JSON, or an input value is missing or invalid |
-| `404`  | The path is not `/add`, `/multiply` or `/convert` |
-| `502`  | No provider could convert the amount (no network, unknown currency, limits reached...) |
+| `404`  | The path is not `/add`, `/multiply`, `/convert` or `/crypto_price` |
+| `502`  | No provider could answer (no network, unknown currency or coin, limits reached...) |
 
 ## Client
 

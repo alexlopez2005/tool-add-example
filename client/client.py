@@ -4,6 +4,7 @@
 # Usage: python client.py "What is 1234 + 5678?"
 #        python client.py "What is 12 times 34?"
 #        python client.py "How many US dollars are 100 euros?"
+#        python client.py "What is the price of one bitcoin in euros?"
 
 import json
 import sys
@@ -60,15 +61,31 @@ tools = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "crypto_price",
+            "description": "Gets the current value of an amount of a cryptocurrency in a regular currency. Use amount 1 for the price of one coin",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from": {"type": "string", "description": "Cryptocurrency symbol such as BTC or ETH"},
+                    "to": {"type": "string", "description": "Regular currency, 3-letter ISO 4217 code such as EUR"},
+                    "amount": {"type": "number", "description": "Amount of the cryptocurrency"},
+                },
+                "required": ["from", "to", "amount"],
+            },
+        },
+    },
 ]
 
 # Names of the tools the tool server can run
-KNOWN_TOOLS = {"add", "multiply", "convert"}
+KNOWN_TOOLS = {"add", "multiply", "convert", "crypto_price"}
 
 # The conversation history. The system message sets the rules,
 # and the user message is the first command-line argument.
 messages = [
-    {"role": "system", "content": "For any addition of two numbers, ALWAYS use the add tool. For any multiplication of two numbers, ALWAYS use the multiply tool. For any currency conversion, ALWAYS use the convert tool and never guess exchange rates; if it returns an error, say so. Do not calculate it yourself."},
+    {"role": "system", "content": "For any addition of two numbers, ALWAYS use the add tool. For any multiplication of two numbers, ALWAYS use the multiply tool. For any currency conversion, ALWAYS use the convert tool and never guess exchange rates. For any cryptocurrency price or value, ALWAYS use the crypto_price tool and never guess prices. If a tool returns an error, say so. Do not calculate it yourself."},
     {"role": "user", "content": sys.argv[1]}
 ]
 

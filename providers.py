@@ -1,11 +1,13 @@
-# Currency exchange providers.
-# Each provider asks a different API for an exchange rate and answers in the same
-# shape, so convert() can try them one after another until one works.
+# Money providers: exchange rates between currencies, and cryptocurrency prices.
+# Each provider asks a different API and answers in the same shape, so the tools
+# can try them one after another until one works.
 # It uses only the Python standard library.
 #
-# To add a provider: write a function like the ones below and add it to PROVIDERS.
+# To add a provider: write a function like the ones below and add it to
+# PROVIDERS (currencies) or CRYPTO_PROVIDERS (cryptocurrencies).
 
 import json
+import math
 import os
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -45,9 +47,11 @@ def fetch_json(url, headers=None):
         raise ProviderError("no valid response") from None
 
 
-# Checks that a value from an API response is a positive number
+# Checks that a value from an API response is a positive, finite number
 def check_number(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ProviderError("invalid number in the response")
+    if not (math.isfinite(value) and value > 0):
         raise ProviderError("invalid number in the response")
     return value
 
@@ -60,9 +64,11 @@ def find_rate(rates, code):
     return check_number(rate)
 
 
-# Builds the answer when the API only gives a rate
+# Builds the answer when the API only gives a rate.
+# The result keeps 10 significant digits instead of a fixed number of decimals,
+# so small amounts such as 0.0000229 BTC are not rounded away.
 def from_rate(rate, amount):
-    return {"rate": rate, "result": round(amount * rate, 6)}
+    return {"rate": rate, "result": float(f"{amount * rate:.10g}")}
 
 
 # 1. RapidAPI: Currency Conversion and Exchange Rates (needs RAPIDAPI_KEY)
@@ -95,9 +101,9 @@ def frankfurter(source, target, amount):
     return from_rate(find_rate(data["rates"], target), amount)
 
 
-# 4. fawazahmed0: community project with fiat currencies and cryptocurrencies.
-# Its codes are in lowercase, and the answer is {"date": ..., "<source>": {rates}}.
-def fawazahmed0(source, target, amount):
+# Downloads the rates of one code from fawazahmed0, trying the mirror if the CDN fails.
+# Its codes are in lowercase, and the answer is {"date": ..., "<code>": {rates}}.
+def fawaz_rate(source, target):
     code = source.lower()
     for base_url in FAWAZ_URLS:
         try:
@@ -105,11 +111,17 @@ def fawazahmed0(source, target, amount):
         except ProviderError as error:
             failure = error          # try the mirror
         else:
-            return from_rate(find_rate(data[code], target.lower()), amount)
+            return find_rate(data[code], target.lower())
     raise failure
 
 
-# The providers, in the order they are tried
+# 4. fawazahmed0: community project with fiat currencies and cryptocurrencies.
+# Its rates update once a day.
+def fawazahmed0(source, target, amount):
+    return from_rate(fawaz_rate(source, target), amount)
+
+
+# The currency providers, in the order they are tried
 PROVIDERS = [
     ("rapidapi", rapidapi),
     ("open.er-api.com", open_er_api),
@@ -118,20 +130,59 @@ PROVIDERS = [
 ]
 
 
-# Converts an amount, trying each provider until one answers.
+# --- Cryptocurrency prices ---
+# These providers take a coin symbol (BTC, ETH...), a regular currency (EUR, USD...)
+# and an amount of the coin. The "rate" they return is the price of one coin.
+
+# 1. Coinbase: current spot price. The answer is {"data": {"amount": "46705.2", ...}}
+def coinbase(coin, currency, amount):
+    data = fetch_json(f"https://api.coinbase.com/v2/prices/{coin}-{currency}/spot")
+    return from_rate(check_number(float(data["data"]["amount"])), amount)
+
+
+# 2. Binance: price of the last trade. The answer is {"symbol": "BTCEUR", "price": "46677.08"}.
+# Only the pairs Binance trades exist: it uses USDT instead of USD, so BTCUSD fails.
+def binance(coin, currency, amount):
+    query = urlencode({"symbol": coin + currency})
+    data = fetch_json(f"https://api.binance.com/api/v3/ticker/price?{query}")
+    return from_rate(check_number(float(data["price"])), amount)
+
+
+# The cryptocurrency providers, in the order they are tried.
+# fawazahmed0 goes last because its prices are up to a day old.
+CRYPTO_PROVIDERS = [
+    ("coinbase", coinbase),
+    ("binance", binance),
+    ("fawazahmed0", fawazahmed0),
+]
+
+
+# Tries each provider in order and returns the first answer.
+# If every provider fails, raises ConversionError with the reason for each one.
+def first_answer(provider_list, source, target, amount):
+    failures = []
+    for name, provider in provider_list:
+        try:
+            answer = provider(source, target, amount)
+        except ProviderError as error:
+            failures.append(f"{name}: {error}")
+        except (KeyError, TypeError, AttributeError, ValueError):
+            failures.append(f"{name}: unexpected response")
+        else:
+            return {"from": source, "to": target, "amount": amount, **answer, "source": name}
+    raise ConversionError("no provider could answer (" + "; ".join(failures) + ")")
+
+
+# Converts an amount between two currencies.
 # The currency codes must be three uppercase letters (the server checks it).
 def convert(source, target, amount):
     if source == target:
         return {"from": source, "to": target, "amount": amount,
                 "rate": 1, "result": amount, "source": "none needed"}
-    failures = []
-    for name, provider in PROVIDERS:
-        try:
-            answer = provider(source, target, amount)
-        except ProviderError as error:
-            failures.append(f"{name}: {error}")
-        except (KeyError, TypeError, AttributeError):
-            failures.append(f"{name}: unexpected response")
-        else:
-            return {"from": source, "to": target, "amount": amount, **answer, "source": name}
-    raise ConversionError("no provider could convert (" + "; ".join(failures) + ")")
+    return first_answer(PROVIDERS, source, target, amount)
+
+
+# Gives the value of an amount of a cryptocurrency in a regular currency.
+# The codes must be uppercase letters or digits (the server checks it).
+def crypto_price(coin, currency, amount):
+    return first_answer(CRYPTO_PROVIDERS, coin, currency, amount)
