@@ -9,6 +9,7 @@
 import json
 import math
 import os
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -173,16 +174,41 @@ def first_answer(provider_list, source, target, amount):
     raise ConversionError("no provider could answer (" + "; ".join(failures) + ")")
 
 
+# --- Cache ---
+# Remembers each rate for a while, so the same question does not spend another
+# request. Crypto prices change much faster than exchange rates, so they are
+# kept for less time.
+CACHE_SECONDS = {"currency": 600, "crypto": 60}
+
+# (kind, source, target) -> (when it was saved, rate, provider name)
+cache = {}
+
+
+# Answers from the cache if the rate is recent enough, otherwise asks the providers.
+# The rate is saved, not the result, so a different amount can reuse it.
+def cached_answer(kind, provider_list, source, target, amount):
+    key = (kind, source, target)
+    saved = cache.get(key)
+    # time.monotonic() is a clock that never goes backwards, good for measuring time
+    if saved and time.monotonic() - saved[0] < CACHE_SECONDS[kind]:
+        _, rate, name = saved
+        return {"from": source, "to": target, "amount": amount,
+                **from_rate(rate, amount), "source": name, "cached": True}
+    answer = first_answer(provider_list, source, target, amount)
+    cache[key] = (time.monotonic(), answer["rate"], answer["source"])
+    return {**answer, "cached": False}
+
+
 # Converts an amount between two currencies.
 # The currency codes must be three uppercase letters (the server checks it).
 def convert(source, target, amount):
     if source == target:
         return {"from": source, "to": target, "amount": amount,
-                "rate": 1, "result": amount, "source": "none needed"}
-    return first_answer(PROVIDERS, source, target, amount)
+                "rate": 1, "result": amount, "source": "none needed", "cached": False}
+    return cached_answer("currency", PROVIDERS, source, target, amount)
 
 
 # Gives the value of an amount of a cryptocurrency in a regular currency.
 # The codes must be uppercase letters or digits (the server checks it).
 def crypto_price(coin, currency, amount):
-    return first_answer(CRYPTO_PROVIDERS, coin, currency, amount)
+    return cached_answer("crypto", CRYPTO_PROVIDERS, coin, currency, amount)

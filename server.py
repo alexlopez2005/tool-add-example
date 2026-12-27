@@ -5,6 +5,7 @@
 import json
 import math
 import os
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -24,6 +25,16 @@ TOOLS = {
     "/add": lambda a, b: a + b,
     "/multiply": lambda a, b: a * b,
 }
+
+# A usable number: an int or a float, but not True/False (Python counts them as
+# numbers), and not infinite, NaN or too large to turn into a float
+def is_number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:            # an int with hundreds of digits
+        return False
 
 # A regular currency code: 3 letters, such as EUR
 def is_currency(code):
@@ -45,9 +56,9 @@ def read_money_request(data, source_rule):
     source, target, amount = data["from"], data["to"], data["amount"]
     if not (source_rule(source) and is_currency(target)):
         raise ValueError("invalid currency or coin code")
-    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+    if not is_number(amount):
         raise TypeError("amount must be a number")
-    if not (math.isfinite(amount) and amount > 0):
+    if not amount > 0:
         raise ValueError("amount must be greater than zero")
     return source.upper(), target.upper(), amount
 
@@ -70,13 +81,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.do_money(data, *money_tool)
                 return
             a, b = data["a"], data["b"]
-            if not all(isinstance(x, (int, float)) for x in (a,b)):
+            if not (is_number(a) and is_number(b)):
                 raise TypeError("a and b must be numbers")
         except (ValueError, KeyError, TypeError):
             self.send_error(400, "invalid or missing input values")
             return
 
-        self.send_json(200, {"result": tool(a, b)})
+        result = tool(a, b)
+        # Two valid numbers can still give an infinite result, such as 1e308 * 10
+        if not is_number(result):
+            self.send_error(400, "the result is too large")
+            return
+        self.send_json(200, {"result": result})
 
     # Handles /convert and /crypto_price. Invalid input raises an error that
     # do_POST turns into a 400.
@@ -99,7 +115,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":       # HEAD requests get the headers only
+            self.wfile.write(body)
+
+    # Replaces the standard error page, which is HTML, with a JSON answer such as
+    # {"error": "Invalid tool"}, which is easier for programs and the model to read
+    def send_error(self, code, message=None, explain=None):
+        self.log_error("code %d, message %s", code, message)
+        self.close_connection = True
+        self.send_json(code, {"error": message or HTTPStatus(code).phrase})
 
 # Listen on port 9000 until the process is stopped. By default only this machine
 # can connect, which protects your API quota. Docker sets HOST=0.0.0.0.

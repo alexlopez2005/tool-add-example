@@ -90,6 +90,17 @@ The `crypto_price` tool gives the value of an amount of a cryptocurrency (such a
 
 None of them needs a key. Prices change all the time, so two answers a few seconds apart can differ.
 
+## Cache
+
+The server remembers each rate for a while, so asking the same thing again spends no request and answers at once:
+
+| Tool | Kept for |
+| ---- | -------- |
+| `convert` | 10 minutes |
+| `crypto_price` | 1 minute, because crypto prices change faster |
+
+The rate is saved, not the result, so a different amount for the same pair also uses the cache. Answers include `"cached": true` when they come from it. Failed requests are not saved. The cache lives in memory and is emptied when the server stops. The times are in `CACHE_SECONDS` in `providers.py`.
+
 ## Tool server
 
 The server uses only the Python standard library. It listens on port `9000`.
@@ -111,7 +122,7 @@ python server.py
 
 ### API
 
-`/add` and `/multiply` take a JSON body with two numbers, `a` and `b`. `/convert` takes `from` and `to` (3-letter currency codes) and a positive `amount`. `/crypto_price` takes the same fields, but `from` is a cryptocurrency symbol of 2 to 10 letters or digits.
+`/add` and `/multiply` take a JSON body with two numbers, `a` and `b`. `true` and `false` are not accepted as numbers. `/convert` takes `from` and `to` (3-letter currency codes) and a positive `amount`. `/crypto_price` takes the same fields, but `from` is a cryptocurrency symbol of 2 to 10 letters or digits.
 
 | Endpoint | Result |
 | -------- | ------ |
@@ -127,7 +138,7 @@ curl -X POST http://localhost:9000/convert -d '{"from": "EUR", "to": "USD", "amo
 curl -X POST http://localhost:9000/crypto_price -d '{"from": "BTC", "to": "EUR", "amount": 1}'
 ```
 
-Responses of the first two (`/convert` and `/crypto_price` return `from`, `to`, `amount`, `rate`, `result` and `source`):
+Responses of the first two (`/convert` and `/crypto_price` return `from`, `to`, `amount`, `rate`, `result`, `source` and `cached`):
 
 ```json
 {"result": 5}
@@ -137,9 +148,11 @@ Responses of the first two (`/convert` and `/crypto_price` return `from`, `to`, 
 | Status | Meaning |
 | ------ | ------- |
 | `200`  | The operation succeeded |
-| `400`  | The body is not valid JSON, or an input value is missing or invalid |
+| `400`  | The body is not valid JSON, an input value is missing or invalid, or the result is too large |
 | `404`  | The path is not `/add`, `/multiply`, `/convert` or `/crypto_price` |
 | `502`  | No provider could answer (no network, unknown currency or coin, limits reached...) |
+
+Errors are JSON too, for example `{"error": "Invalid tool"}`.
 
 ## Client
 
